@@ -24,11 +24,11 @@ const { ASANA_TRACKING_TASK, DRY_RUN, callCorrectionAPI, postAsanaComment } = re
     console.log(`[INFO] Monitoring companies: ${companyIds.join(', ')}`);
         console.log(`[INFO] DRY_RUN: ${DRY_RUN}`);
 
-  // Step 1: invoices created OR edited within the lookback window with CreditNoteIds.
-  // Adding an existing CN to an already-created invoice only bumps UpdatedAt, and the
-  // CN may be attached after the daily run — so filter on GREATEST(CreatedAt, UpdatedAt)
-  // and look back several days (default 7) so a missed run is retried. Re-correcting is
-  // harmless: only CNs still IsAdjusted=false (step 3) are ever sent to the API.
+  // Step 1: invoices created within the lookback window with CreditNoteIds.
+  // A CN may be attached after the daily run, so look back several days (default 7)
+  // so a missed run is retried. Filter on plain "CreatedAt" only: wrapping columns in
+  // GREATEST()/COALESCE() defeats the index and made the run take 10+ minutes.
+  // Only CNs still IsAdjusted=false (step 3) are ever sent to the API.
   const lookbackDays = Number(process.env.LOOKBACK_DAYS) || 7;
   const since = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000).toISOString();
   const invoiceResult = await client.query(`
@@ -40,7 +40,7 @@ const { ASANA_TRACKING_TASK, DRY_RUN, callCorrectionAPI, postAsanaComment } = re
     FROM tran."SecondarySalesInvoice"
     WHERE "CompanyId" = ANY($2::bigint[]) AND "CreditNoteIds" IS NOT NULL
       AND "CreditNoteIds" != ''
-      AND GREATEST("CreatedAt", COALESCE("UpdatedAt", "CreatedAt")) > $1
+      AND "CreatedAt" > $1
   `, [since,companyIds]);
   if (invoiceResult.rows.length === 0) return [];
 
